@@ -13,11 +13,11 @@ class MusicService:
     def _account_table(account_type):
         if account_type not in ("Attendee", "Organizer"):
             raise ValueError("Invalid account type.")
-        return account_type
+        return {"Attendee": "Attendees", "Organizer": "Organizers"}[account_type]
 
     def login(self, account_type, username, password):
         table = self._account_table(account_type)
-        identifier = "attendeeID" if table == "Attendee" else "organizerID"
+        identifier = "attendeeID" if account_type == "Attendee" else "organizerID"
         return self.db.fetch_one(
             f"SELECT {identifier} FROM {table} WHERE username = %s AND password = %s",
             (username, password),

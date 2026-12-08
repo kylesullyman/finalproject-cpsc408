@@ -81,7 +81,15 @@ def login(account_type):
         username = username_entry.get()
         password = password_entry.get()
 
-        result = service.login(account_type, username, password)
+        try:
+            result = service.login(account_type, username, password)
+        except Exception as error:
+            messagebox.showerror("Error", f"Login failed: {error}")
+            return
+
+        if not result:
+            messagebox.showerror("Error", "Invalid username or password.")
+            return
 
         # If login is successful (the username/password combination exists in the database)
         # Then allow user into application
@@ -214,6 +222,9 @@ def create_account():
             service.register(account, username, password, name, email)
         except ValueError as error:
             messagebox.showerror("Error", str(error))
+            return
+        except Exception as error:
+            messagebox.showerror("Error", f"Could not create account: {error}")
             return
         messagebox.showinfo("Success", f"Created new {account} account!")
         startScreen()
