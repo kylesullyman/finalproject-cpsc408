@@ -4,8 +4,8 @@ import mysql.connector
 
 
 def load_env(path=None):
-    """Load KEY=VALUE pairs from .env (next to this file) into os.environ."""
-    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    """Load KEY=VALUE pairs from the project-root .env into os.environ."""
+    path = path or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
     if not os.path.exists(path):
         return
     with open(path) as f:
@@ -17,11 +17,10 @@ def load_env(path=None):
             os.environ.setdefault(key.strip(), value.strip())
 
 
-load_env()
 
-
-class db_operations:
-    def __init__(self, db_name):
+class Database:
+    def __init__(self):
+        load_env()
         #Make Connection
         self.conn = mysql.connector.connect(
             host=os.environ.get("DB_HOST", "localhost"),
@@ -29,7 +28,7 @@ class db_operations:
             password=os.environ["DB_PASSWORD"],
             auth_plugin='mysql_native_password',
             database=os.environ.get("DB_NAME", "CampusStage"))
-        
+
         #create cursor object
         self.cursor = self.conn.cursor()
         print("Connection made")
@@ -182,15 +181,26 @@ class db_operations:
         self.cursor.execute(query)
         #commit modification made to database
         self.conn.commit()
-        print('ArtistEvent Table Successfully Created')  
+        print('ArtistEvent Table Successfully Created')
 
-# Function to execute a query with parameters
     def execute_query(self, query, params=()):
-        # executes a query 
-        self.cursor.execute(query, params)
-        self.conn.commit()
+        try:
+            self.cursor.execute(query, params)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
 
-# function for running a select query with parameters
-    def select_query_params(self, query, params=()):
+    def fetch_one(self, query, params=()):
         self.cursor.execute(query, params)
         return self.cursor.fetchone()
+
+    def fetch_all(self, query, params=()):
+        self.cursor.execute(query, params)
+        return self.cursor.fetchall()
+
+    def close(self):
+        try:
+            self.cursor.close()
+        finally:
+            self.conn.close()
