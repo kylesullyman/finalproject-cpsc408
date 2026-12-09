@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="entrance">
+<section class="poster" aria-label="Campus Stage">
+  <div class="record" aria-hidden="true"><i></i></div>
+  <div class="wordmark" aria-hidden="true">Campus<br>Stage<span>.</span></div>
+</section>
+<section class="auth">
+<p class="eyebrow">Campus Stage / Account</p>
+<h1>{{ 'Create account' if register else 'Sign in' }}</h1>
+<form method="post" class="fields">
+  <input type="hidden" name="token" value="{{ session.token }}">
+  <fieldset><legend>Account type</legend><div class="roles">{% for role in ['Attendee','Organizer'] %}<label><input type="radio" name="role" value="{{ role }}" {% if request.form.get('role','Attendee') == role %}checked{% endif %}><span>{{ role }}</span></label>{% endfor %}</div></fieldset>
+  {% if register %}<label>Name<input name="name" autocomplete="name" value="{{ request.form.get('name','') }}" required></label>
+  <label>Email<input type="email" name="email" autocomplete="email" value="{{ request.form.get('email','') }}" required></label>{% endif %}
+  <label>Username<input name="username" autocomplete="username" value="{{ request.form.get('username','') }}" required></label>
+  <label>Password<input type="password" name="password" autocomplete="{{ 'new-password' if register else 'current-password' }}" required></label>
+  <button class="primary">{{ 'Create account' if register else 'Sign in' }} <b aria-hidden="true">↗</b></button>
+</form>
+<p class="alternate">{% if register %}Already registered? <a href="/">Sign in</a>{% else %}New here? <a href="/register">Create an account</a>{% endif %}</p>
+</section></div>
+{% endblock %}

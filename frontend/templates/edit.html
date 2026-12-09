@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Campus Stage{% endblock %}
+{% block body %}<h1>{{ title }}</h1>
+{% if choices %}<form method="post" class="fields editor"><input type="hidden" name="token" value="{{ session.token }}">
+<label>{{ label }}<select name="id" required><option value="">Choose {{ label|lower }}</option>{% for row in choices %}<option value="{{ row[0] }}" {% if request.form.get('id') == row[0]|string %}selected{% endif %}>{{ row[1:]|join(' · ') }}</option>{% endfor %}</select></label>
+{% for field in fields %}<label>{{ 'Price ($)' if field == 'Price' else field }}
+<input name="{{ field }}" type="{{ {'Date':'date','Price':'number','Capacity':'number'}.get(field,'text') }}" {% if field in ['Price','Capacity'] %}min="0" step="{{ '0.01' if field == 'Price' else '1' }}"{% endif %} value="{{ request.form.get(field,'') }}" required></label>{% endfor %}
+{% if page == 'delete' %}<label class="confirm"><input type="checkbox" name="confirm" value="yes" required> Confirm deletion of the selected event</label>{% endif %}
+<button class="primary">{{ {'purchase':'Purchase ticket','delete':'Delete event'}.get(page,'Save changes') }} <b aria-hidden="true">↗</b></button></form>
+{% else %}<p class="empty">No {{ label|lower }} records available.</p>{% endif %}{% endblock %}

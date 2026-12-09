@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Campus Stage{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='stage.css') }}">
+</head>
+<body>
+<header><div class="bar">
+  <a class="brand" href="/" aria-label="Campus Stage home"><i class="mark" aria-hidden="true"></i>Campus Stage</a>
+  {% if navigation %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="token" value="{{ session.token }}"><button class="quiet">Sign out ↗</button></form>
+  {% else %}<span class="edition">Music &amp; events</span>{% endif %}
+</div></header>
+<main>
+{% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% if navigation %}
+<div class="shell"><aside><p class="eyebrow">{{ session.role }} dashboard</p><nav>
+{% for slug, name in navigation.items() %}<a href="{{ url_for('workspace', page=slug) }}" {% if page == slug %}aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
+</nav></aside><section class="content">{% endif %}
+{% block body %}{% endblock %}
+{% if navigation %}</section></div>{% endif %}
+</main>
+</body></html>

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Campus Stage{% endblock %}
+{% block body %}
+<div class="heading"><h1>{{ title }}</h1>
+{% if page == 'tickets' or (page == 'events' and session.role == 'Organizer') %}<a class="quiet" href="{{ url_for('download') }}">Export CSV ↓</a>{% endif %}</div>
+{% if filters %}<div class="filters">
+{% for kind, choices in filters %}
+<form><input type="hidden" name="by" value="{{ kind }}">
+<label>By {{ kind }}<select required name="id"><option value="">Choose {{ kind }}</option>
+{% for id, name in choices %}<option value="{{ id }}" {% if request.args.get('by') == kind and request.args.get('id') == id|string %}selected{% endif %}>{{ name }}</option>{% endfor %}
+</select></label><button class="quiet">Filter</button></form>{% endfor %}
+{% if request.args.get('by') %}<a href="{{ url_for('workspace',page=page) }}">Clear filters</a>{% endif %}</div>{% endif %}
+{% if rows %}<div class="table-wrap"><table><thead><tr>{% for col in columns %}<th scope="col">{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">No {{ title|lower }} to show.</p>{% endif %}
+{% endblock %}
