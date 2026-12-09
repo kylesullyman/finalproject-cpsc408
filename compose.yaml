@@ -1,0 +1,22 @@
+services:
+  db:
+    image: mysql:8.4
+    ports:
+      - "127.0.0.1:3307:3306"
+    environment:
+      MYSQL_DATABASE: CampusStage
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - campusstage-data:/var/lib/mysql
+      - ./backend/sql/campusStageSchema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./backend/sql/createSampleData.sql:/docker-entrypoint-initdb.d/02-data.sql:ro
+      - ./backend/sql/localAppSchema.sql:/docker-entrypoint-initdb.d/03-app.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER CampusStage -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+volumes:
+  campusstage-data:

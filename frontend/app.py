@@ -1,835 +1,365 @@
+"""CampusStage desktop interface."""
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from backend.services import MusicService
 
-# Import tkinter for front end
-import tkinter as tk
-from tkinter import messagebox
+BG = '#f4f5fa'
+INK = '#20233b'
+MUTED = '#6c7189'
+PURPLE = '#6554d9'
+NAV = '#202039'
 
 
-service = None
-root = None
+class CampusStageApp:
+    def __init__(self, root, service):
+        self.root, self.service = root, service
+        self.user_id = None
+        self.role = 'Attendee'
+        self.username = ''
+        root.title('CampusStage • Live music, closer to you')
+        root.geometry('1120x760')
+        root.minsize(900, 680)
+        root.configure(bg=BG)
+        root.option_add('*Font', ('Helvetica', 13))
+        style = ttk.Style(root)
+        style.theme_use('clam')
+        style.configure('TButton', padding=(16, 11), background='white', foreground=INK, borderwidth=0)
+        style.map('TButton', background=[('active', '#e9e6fb')])
+        style.configure('Primary.TButton', background=PURPLE, foreground='white')
+        style.map('Primary.TButton', background=[('active', '#5142bd')])
+        style.configure('Nav.TButton', background=NAV, foreground='#d2d2e5', anchor='w', padding=(18, 13))
+        style.map('Nav.TButton', background=[('active', '#363451')])
+        style.configure('Active.TButton', background='#454064', foreground='white', anchor='w', padding=(18, 13))
+        style.configure('TEntry', padding=9, fieldbackground='white', foreground=INK)
+        style.configure('TCombobox', padding=8, fieldbackground='white', foreground=INK)
+        style.configure('Treeview', background='white', fieldbackground='white', foreground=INK, rowheight=44, borderwidth=0)
+        style.configure('Treeview.Heading', background='#ececf5', foreground=MUTED, padding=12, font=('Helvetica', 11, 'bold'))
+        style.map('Treeview', background=[('selected', '#e6e1ff')], foreground=[('selected', INK)])
+        self.welcome()
 
-# Start of LLM Code
-# We had an error with tkinter not generating a new window
-# We asked ChatGPT why this was happening and it suggested creating a function to clear the window
-# https://chatgpt.com/c/682a5f39-29ec-8003-9c56-991decad2b2b
-def clear_window():
-    # Destroy each widget
-    for widget in root.winfo_children():
-        widget.destroy()
-# End of LLM Code
+    def label(self, parent, text, size=13, color=INK, bold=False, bg=None, **kw):
+        return tk.Label(parent, text=text, bg=bg or parent.cget('bg'), fg=color,
+                        font=('Helvetica', size, 'bold' if bold else 'normal'), **kw)
 
-# Start screen function
-def startScreen():
-    # Clear the current window in tkinter
-    clear_window()
+    def button(self, parent, text, command, primary=False):
+        return ttk.Button(parent, text=text, command=lambda: self.run(command),
+                          style='Primary.TButton' if primary else 'TButton')
 
-    # Welcome message
-    tk.Label(root, text = "Welcome to the Music Events App!").pack()
-
-    # Print buttons for user to either login or create an account
-    tk.Button(root, text = "Login", command = get_account_type).pack()
-    tk.Button(root, text = "Create Account", command = create_account).pack()
-
-
-
-# Get the account type from the user
-def get_account_type():
-    # Clear window
-    clear_window()
-
-    # Ask User if they are an attendee or an organizer
-    tk.Label(root, text = "Select Account Type:").pack()
-
-    # Start of LLM Code
-    # https://chatgpt.com/c/682a5fe1-9148-8003-a4b4-ca6f3a1df378
-    # Originally when clicking the buttons, it was not directing to the correct page so we asked ChatGPT why this was happening
-    # Original code: tk.Button(root, text = "Attendee", command = login("Attendee")).pack()
-    # Original code: tk.Button(root, text = "Organizer", command = login("Organizer")).pack()
-    # ChatGPT suggested adding lambda to defer execution until the button is clicked
-    # Create attendee button
-    # if clicked, will navigate to attendee login
-    tk.Button(root, text = "Attendee", command = lambda: login("Attendee")).pack()
-
-    # Create Organizer Button
-    # If clicked, will navigate to organizer login
-    tk.Button(root, text = "Organizer", command = lambda: login("Organizer")).pack()
-
-    # End of LLM Code
-
-# Login function
-# Takes account type as a parameter
-def login(account_type):
-    # Clear the window
-    clear_window()
-
-    # Login page label
-    tk.Label(root, text = f"{account_type} Login", font = ("", 16, "bold")).pack(pady=10)
-
-    # Get username text entry
-    tk.Label(root, text = "username").pack()
-    username_entry = tk.Entry(root)
-    username_entry.pack()
-
-    # Get password text entry
-    tk.Label(root, text = "Password").pack()
-    password_entry = tk.Entry(root, show = '*')
-    password_entry.pack()
-
-    # Function to handle login operations
-    def login_operations():
-        # Get username and password
-        username = username_entry.get()
-        password = password_entry.get()
-
+    def run(self, command):
         try:
-            result = service.login(account_type, username, password)
+            command()
         except Exception as error:
-            messagebox.showerror("Error", f"Login failed: {error}")
-            return
-
-        if not result:
-            messagebox.showerror("Error", "Invalid username or password.")
-            return
-
-        # If login is successful (the username/password combination exists in the database)
-        # Then allow user into application
-        if result:
-            messagebox.showinfo("Success", "Login Successful!")
-
-            # If the user is an attendee, direct them to the attendee dashboard
-            if account_type == "Attendee":
-                # Call the attendee operations function with the current ID
-                attendee_operations(result)
-            else:
-                # Call the organizer operations function with the current ID
-                organizer_operations(result)
-
-    # Login button
-    # Calls login operations function
-    tk.Button(root, text="Login", command=login_operations).pack(pady=10)
-
-# Attendee operations
-# Takes in parameter of Attendee ID
-def attendee_operations(attendee_id):
-    # Clear window
-    clear_window()
-
-    # Attendee dashboard
-    tk.Label(root, text="Attendee Dashboard", font=("", 16, "bold")).pack(pady=10)
-
-    # Options Menu
-    tk.Button(root, text="Events", command =lambda: view_events(attendee_id)).pack()
-    tk.Button(root, text="Artists", command =lambda: view_artists(attendee_id)).pack()
-    tk.Button(root, text="Venues", command =lambda: view_venues(attendee_id)).pack()
-    tk.Button(root, text="Purchase Ticket", command =lambda: purchase_ticket(attendee_id)).pack()
-    tk.Button(root, text="My Tickets", command =lambda: my_tickets(attendee_id)).pack()
-    tk.Button(root, text="View Events by Artist", command =lambda: events_by_artist(attendee_id)).pack()
-    tk.Button(root, text="View Events by Venue", command =lambda: events_by_venue(attendee_id)).pack()
-    tk.Button(root, text="Popular Artists", command=lambda: popular_artists(attendee_id)).pack()
-    tk.Button(root, text="Export My Tickets (CSV)", command=lambda: export_my_tickets_to_csv(attendee_id)).pack()
-
-
-    # Logout Button
-    # Returns to start screen
-    tk.Button(root, text="Logout", command = startScreen).pack(pady=20)
-
-
-# Organizer operations
-# Takes in parameter or Organizer ID
-def organizer_operations(organizer_ID):
-    # Clear window
-    clear_window()
-
-    # Organizer dahsboard
-    tk.Label(root, text="Organizer Dashboard", font=("", 16, "bold")).pack(pady=10)
-
-    # Options menu
-    tk.Button(root, text="Update Event Info", command =lambda: update_event(organizer_ID)).pack()
-    tk.Button(root, text="Update Artist Info", command =lambda: update_artist(organizer_ID)).pack()
-    tk.Button(root, text="Update Venue Info", command =lambda: update_venue(organizer_ID)).pack()
-    tk.Button(root, text="Delete Event", command =lambda: delete_event(organizer_ID)).pack()
-    tk.Button(root, text="Event Count by Venue", command=lambda: event_count_by_venue(organizer_ID)).pack()
-    tk.Button(root, text="Export Events (CSV)", command=lambda: export_events_to_csv()).pack()
-
-    # Logout Button
-    # Returns to start screen
-    tk.Button(root, text="Logout", command = startScreen).pack(pady=20)
-
-
-# Create a new account
-def create_account():
-    # Clear the window
-    clear_window()
-
-    # Create Account label
-    tk.Label(root, text="Create Account", font = ("", 16, "bold")).pack(pady=10)
-
-    # Select account type Label
-    tk.Label(root, text="Select Account Type:").pack()
-
-    # Create variable for account type
-    # I referenced this website to read more about tk.StringVar()
-    # https://stackoverflow.com/questions/69738637/tkinter-stringvar
-    account_type = tk.StringVar()
-
-    # Create Organizer and Attendee buttons and store selection as account_type
-    tk.Radiobutton(root, text="Attendee", variable=account_type, value="Attendee").pack()
-    tk.Radiobutton(root, text="Organizer", variable=account_type, value="Organizer").pack()
-
-    # Get username
-    tk.Label(root, text="Username").pack()
-    # Get username entry
-    username_entry = tk.Entry(root)
-    username_entry.pack()
-
-    # Get password
-    tk.Label(root, text="Password").pack()
-    # Get password entry
-    # Show * instead of letters when typing
-    password_entry = tk.Entry(root, show="*")
-    password_entry.pack()
-
-    # Get name
-    tk.Label(root, text="Name").pack()
-    # Get name entry
-    name_entry = tk.Entry(root)
-    name_entry.pack()
-
-    # Get email
-    tk.Label(root, text="Email").pack()
-    # Get email entry
-    email_entry = tk.Entry(root)
-    email_entry.pack()
-
-
-    # Function to enter the new user into the database
-    def register_user():
-        # Add changes to SQL
-        # Get all values
-        account = account_type.get()
-        username = username_entry.get()
-        password = password_entry.get()
-        name = name_entry.get()
-        email = email_entry.get()
-
-        # Make sure all feilds have a value:
-        # If a value is missing, show an error message and return
-        if not (account and username and password and name and email):
-            messagebox.showerror("Error", "Please enter a value for all items.")
-            return
-
-        try:
-            service.register(account, username, password, name, email)
-        except ValueError as error:
-            messagebox.showerror("Error", str(error))
-            return
-        except Exception as error:
-            messagebox.showerror("Error", f"Could not create account: {error}")
-            return
-        messagebox.showinfo("Success", f"Created new {account} account!")
-        startScreen()
-
-    # Button to create an account
-    # Calls register_user function to submit the changes to the database
-    tk.Button(root, text="Create Account", command=register_user).pack(pady=10)
-
-
-# View Events
-def view_events(attendee_id):
-    # clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="View Events", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get all event info
-    # Select from vEventInfo view
-    # Order by date
-    results = service.list_events()
-
-    # If none, return an error message
-    if not results:
-        messagebox.showerror("Error", 'No events found')
-        return
-
-    # Loop through results and display each event
-    for event in results:
-        name, date, venue, city, state = event
-        # Return each individual event with its corresponding info
-        tk.Label(root, text = f"{name} | {date} | {venue} | {city}, {state}").pack()
-
-    # Logout button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=20)
-
-# View Artists
-def view_artists(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Artists", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get all artists ordered by name
-    # Select from vArtistInfo view
-    results = service.list_artists()
-
-    # If no artists, return error message
-    if not results:
-        messagebox.showerror("Error", 'No artists found')
-        return
-
-    # Loop through and display each artist's name and genre
-    for artist in results:
-        name, genre = artist
-        # Return each individual artist with their corresponding info
-        tk.Label(root, text = f"{name} | {genre}").pack()
-
-    # Logout button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=20)
-
-
-# View Venues
-def view_venues(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Venues", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get venue info ordered by city
-    # Select from vVenueInfo view
-    # Order by city
-    results = service.list_venues()
-
-    # If no venues, return error message
-    if not results:
-        messagebox.showerror("Error", "No venues found")
-        return
-
-    # Display each venue name, address, city, state, and capacity
-    for venue in results:
-        name, address, city, state, capacity = venue
-        # Return each individual venue with its corresponding info
-        tk.Label(root, text = f"{name} | {address} | {city}, {state} | {capacity}").pack()
-
-    # Logout button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=20)
-
-
-# Purchase a ticket
-def purchase_ticket(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Purchase Ticket", font=("", 16, "bold")).pack(pady=10)
-
-    # Query to get event info sorted by date
-    results = service.list_available_events()
-
-    # If no events, return error
-    if not results:
-        messagebox.showerror("Error", "No events available")
-        return
-
-    # Dropdown to select event
-    event_var = tk.StringVar(root)
-    event_options = [f"{r[1]} at {r[3]} on {r[2]} (ID: {r[0]})" for r in results]
-    event_var.set(event_options[0])
-    tk.Label(root, text="Select Event:").pack()
-    tk.OptionMenu(root, event_var, *event_options).pack()
-
-    # Add entry fields for ticket price and tier
-    # Ticket price entry
-    tk.Label(root, text="Ticket Price ($):").pack()
-    price_entry = tk.Entry(root)
-    price_entry.pack()
-
-    # Tier entry
-    tk.Label(root, text="Ticket Tier (e.g. GA, VIP):").pack()
-    tier_entry = tk.Entry(root)
-    tier_entry.pack()
-
-    # Function to add a ticket to the database
-    def submit_ticket():
-        try:
-            selected = event_var.get()
-            event_id = int(selected.split("ID: ")[1].replace(")", ""))
-            price = float(price_entry.get())
-            tier = tier_entry.get().strip()
-
-            # If no entry, return an error
-            if not tier:
-                messagebox.showerror("Error", "Please enter a tier.")
-                return
-
-            # Insert ticket purchase into Ticket table
-            service.purchase_ticket(event_id, attendee_id[0], price, tier)
-            # success message
-            messagebox.showinfo("Success", "Ticket purchased successfully!")
-
-        # Failure message
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to purchase ticket: {str(e)}")
-
-    # Confirm pruchase with a success messages
-    tk.Button(root, text="Confirm Purchase", command=submit_ticket).pack(pady=10)
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=10)
-
-
-# View Tickets
-def my_tickets(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="My Tickets", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get ticket info sorted by date
-    results = service.list_my_tickets(attendee_id[0])
-
-    # If no tickets found, return an error message
-    if not results:
-        messagebox.showinfo("Error", 'You have no purchased tickets')
-        return
-
-    # Display the ticket that has event name, date, and venue name
-    for name, date, venue, price, tier in results:
-        tk.Label(root, text=f"{name} | {date} | {venue} | ${price:.2f} | {tier}").pack()
-
-    # Back button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=20)
-
-
-# Events by artist
-def events_by_artist(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="View Events by Artist", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get artists ordered by name
-    results = service.list_artist_choices()
-
-    # If not artists, return error
-    if not results:
-        messagebox.showinfo("Error", "No artists available")
-        return
-
-    # Dropdown setup to select an artist
-    artist_var = tk.StringVar(root)
-    artist_options = [f"{name} (ID: {artistID})" for artistID, name in results]
-    artist_var.set(artist_options[0])
-
-    # Get artist selection
-    tk.Label(root, text="Select Artist:").pack()
-    tk.OptionMenu(root, artist_var, *artist_options).pack()
-
-    # Display
-    result_frame = tk.Frame(root)
-    result_frame.pack(pady=10)
-
-    # Function to fetch and display events
-    def fetch_events():
-
-        # get selected artist
-        selected = artist_var.get()
-        artist_id = int(selected.split("ID: ")[1].replace(")", ""))
-
-        # Query to get events for given artist ordered by date
-        event_results = service.events_by_artist(artist_id)
-
-        # If no events, return an error
-        if not event_results:
-            messagebox.showerror("Error", 'No Events found for this artist')
-            return
-
-        # Print out events
-        for artist_name, event_name, date, venue  in event_results:
-            tk.Label(result_frame, text=f"{artist_name}: {event_name} | {date} | {venue}").pack()
-
-    # Add view events button
-    tk.Button(root, text="View Events", command=fetch_events).pack(pady=5)
-    # Back button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=10)
-
-
-
-# Events by venue
-def events_by_venue(attendee_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="View Events by Venue", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get venues ordered by city
-    results = service.list_venue_choices()
-
-    # If no venues, return an error
-    if not results:
-        messagebox.showerror("Error", "No venues available")
-        return
-
-    # Dropdown setup to select a venue
-    venue_var = tk.StringVar(root)
-    venue_options = [f"{name} (ID: {venueID})" for venueID, name in results]
-    venue_var.set(venue_options[0])
-
-    # Get venue selection
-    tk.Label(root, text="Select Venue:").pack()
-    tk.OptionMenu(root, venue_var, *venue_options).pack()
-
-    # Display
-    result_frame = tk.Frame(root)
-    result_frame.pack(pady=10)
-
-    # Function to fetch and display events
-    def fetch_events():
-
-        selected = venue_var.get()
-        venue_id = int(selected.split("ID: ")[1].replace(")", ""))
-
-        # Query to get events for given venue ordered by date
-        event_results = service.events_by_venue(venue_id)
-
-        # If no events, return an error
-        if not event_results:
-            messagebox.showerror("Error", 'No Events found for this artist')
-            return
-
-        # Print out events
-        for venue_name, event_name, date  in event_results:
-            tk.Label(result_frame, text=f"{venue_name}: {event_name} | {date}").pack()
-
-    # Add view events button
-    tk.Button(root, text="View Events", command=fetch_events).pack(pady=5)
-    # Back button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=10)
-
-
-def update_event(organizer_id):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Update Event Info", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get event info
-    results = service.list_editable_events()
-
-    # If no events, return error
-    if not results:
-        messagebox.showerror("Error", "No events available to update")
-        return
-
-    # Create dropdown to select event to update
-    tk.Label(root, text="Select Event to Update:").pack()
-    event_var = tk.StringVar(root)
-    event_options = [f"{name} on {date} (ID: {eventID})" for eventID, name, date in results]
-    event_var.set(event_options[0])
-    tk.OptionMenu(root, event_var, *event_options).pack()
-
-    #  Get Event name entry
-    tk.Label(root, text="New Event Name:").pack()
-    name_entry = tk.Entry(root)
-    name_entry.pack()
-
-    # Get event date entry
-    tk.Label(root, text="New Event Date (YYYY-MM-DD):").pack()
-    date_entry = tk.Entry(root)
-    date_entry.pack()
-
-    # Confirmation message
-    # Update function
-    def submit_update():
-        # Get selected event, name, and date
-        selected = event_var.get()
-        event_id = int(selected.split("ID: ")[1].replace(")", ""))
-        new_name = name_entry.get().strip()
-        new_date = date_entry.get().strip()
-
-        # If no name or date are provided, show an error
-        if not new_name or not new_date:
-            messagebox.showerror("Error", "Please enter both new name and date.")
-            return
-
-        try:
-            # Query to update event with new name and date
-            service.update_event(new_name, new_date, event_id)
-
-            # Success Message
-            messagebox.showinfo("Success", "Event updated successfully.")
-
-            # Return to dashboard
-            organizer_operations(organizer_id)
-
-        except Exception as e:
-            messagebox.showerror("Error", f"Update failed: {str(e)}")
-
-    tk.Button(root, text="Submit Update", command=submit_update).pack(pady=10)
-    tk.Button(root, text="Back", command=lambda: organizer_operations(organizer_id)).pack(pady=10)
-
-
-def update_artist(organizer_ID):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Update Artist Info", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get artist info
-    results = service.list_editable_artists()
-
-    # If no artists, return error
-    if not results:
-        messagebox.showerror("Error", "No artists available")
-        return
-
-    # Dropdown to select artist to update
-    tk.Label(root, text="Select Artist to Update:").pack()
-    artist_var = tk.StringVar(root)
-    # Forman options
-    artist_options = [f"{name} | {genre} (ID: {artistID})" for artistID, name, genre in results]
-    artist_var.set(artist_options[0])
-    tk.OptionMenu(root, artist_var, *artist_options).pack()
-
-    # Add input fields to update artist info for new name and new genre
-    tk.Label(root, text="New Artist Name:").pack()
-    name_entry = tk.Entry(root)
-    name_entry.pack()
-
-    # Entry field for new artist genre
-    tk.Label(root, text="New Genre:").pack()
-    genre_entry = tk.Entry(root)
-    genre_entry.pack()
-
-    # Confirmation message
-    def submit_update():
-        selected = artist_var.get()
-        artist_id = int(selected.split("ID: ")[1].replace(")", ""))
-        new_name = name_entry.get().strip()
-        new_genre = genre_entry.get().strip()
-
-        # Makes sure that both fields are filled
-        if not new_name or not new_genre:
-            messagebox.showerror("Error", "Please enter both new name and genre.")
-            return
-
-        try:
-            service.update_artist(new_name, new_genre, artist_id)
-            messagebox.showinfo("Success", "Artist updated successfully.")
-            organizer_operations(organizer_ID)
-        except Exception as e:
-            messagebox.showerror("Error", f"Update failed: {str(e)}")
-
-    # Button to submit the update
-    tk.Button(root, text="Submit Update", command=submit_update).pack(pady=10)
-    # Button to return to organizer operations page
-    tk.Button(root, text="Back", command=lambda: organizer_operations(organizer_ID)).pack(pady=10)
-
-
-
-def update_venue(organizer_ID):
-    # Clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Update Venue Info", font = ("", 16, "bold")).pack(pady=10)
-
-    # Query to get venue info
-    results = service.list_editable_venues()
-
-    # If no venues, return error
-    if not results:
-        messagebox.showerror("Error", "No venues available")
-        return
-
-    # Create dropdown to select venue
-    tk.Label(root, text="Select Venue to Update:").pack()
-    venue_var = tk.StringVar(root)
-    venue_options = [f"{name} (ID: {venueID})" for venueID, name in results]
-    venue_var.set(venue_options[0])
-    tk.OptionMenu(root, venue_var, *venue_options).pack()
-
-
-    # Add input fields to update venue info (address, city, state, capacity)
-    tk.Label(root, text="New Address:").pack()
-    address_entry = tk.Entry(root)
-    address_entry.pack()
-
-    # Get new city
-    tk.Label(root, text="New City:").pack()
-    city_entry = tk.Entry(root)
-    city_entry.pack()
-
-    # Get new state
-    tk.Label(root, text="New State:").pack()
-    state_entry = tk.Entry(root)
-    state_entry.pack()
-
-    # Get new capacity
-    tk.Label(root, text="New Capacity:").pack()
-    capacity_entry = tk.Entry(root)
-    capacity_entry.pack()
-
-
-    # Handles form submission and updates the venue
-    def submit_update():
-        selected = venue_var.get()
-        venue_id = int(selected.split("ID: ")[1].replace(")", ""))
-        address = address_entry.get().strip()
-        city = city_entry.get().strip()
-        state = state_entry.get().strip()
-
-        # Validate capacity input
-        try:
-            capacity = int(capacity_entry.get().strip())
-        except ValueError:
-            messagebox.showerror("Error", "Capacity must be an integer.")
-            return
-
-        # Check if fields are missing
-        if not address or not city or not state:
-            messagebox.showerror("Error", "Please fill out all fields.")
-            return
-
-        try:
-            service.update_venue(address, city, state, capacity, venue_id)
-            messagebox.showinfo("Success", "Venue updated successfully.")
-            organizer_operations(organizer_ID) # Return to organizer menue
-        except Exception as e:
-            messagebox.showerror("Error", f"Update failed: {str(e)}")
-
-    # Button to submit the update
-    tk.Button(root, text="Submit Update", command=submit_update).pack(pady=10)
-    # Button to go back to organizer operations page
-    tk.Button(root, text="Back", command=lambda: organizer_operations(organizer_ID)).pack(pady=10)
-
-
-
-# Implement transaction
-# Delete Event
-# Soft deletion of given event
-# Marks event as deleted rather than removing from database entirely
-def delete_event(organizer_ID):
-    # clear window
-    clear_window()
-    # Page label
-    tk.Label(root, text="Delete Event", font = ("", 16, "bold")).pack(pady=10)
-
-
-    # Prompt user to enter event name
-    tk.Label(root, text="Enter the name of the event to delete:").pack(pady=10)
-    name_entry = tk.Entry(root)
-    name_entry.pack(pady=10)
-
-    # Function to confirm event deletion
-    def confirm_deletion():
-    # Get the event name
-        event_name = name_entry.get().strip()
-
-        # If no entry,
-        # Return an error
-        if not event_name:
-            messagebox.showerror("Error", "Please enter an event name.")
-            return
-        try:
-            # Search for event by name
-            result = service.find_event(event_name)
-
-            # If no event is found with given name, return an error
+            messagebox.showerror('Something went wrong', str(error), parent=self.root)
+
+    def clear(self):
+        self.root.unbind('<Return>')
+        for widget in self.root.winfo_children():
+            widget.destroy()
+
+    def auth_layout(self, title, subtitle):
+        self.clear()
+        hero = tk.Frame(self.root, bg=NAV, width=360)
+        hero.pack(side='left', fill='y')
+        hero.pack_propagate(False)
+        self.label(hero, '◉  CampusStage', 25, 'white', True).pack(anchor='w', padx=32, pady=(44, 90))
+        self.label(hero, 'Good music.\nGreat company.', 32, 'white', True, justify='left').pack(anchor='w', padx=32)
+        self.label(hero, 'Your next live experience\nis closer than you think.', 16, '#c1bedb', justify='left').pack(anchor='w', padx=32, pady=22)
+        art = tk.Canvas(hero, width=280, height=150, bg=NAV, highlightthickness=0)
+        art.pack(pady=32)
+        for i, height in enumerate([24, 48, 80, 116, 65, 98, 140, 102, 58, 88, 42, 22]):
+            art.create_line(16+i*23, 75-height/2, 16+i*23, 75+height/2, fill=['#a398ff','#7162da','#d9d3ff'][i%3], width=12, capstyle='round')
+        self.label(hero, 'DISCOVER  /  CONNECT  /  EXPERIENCE', 10, '#b4afcf').pack(side='bottom', pady=35)
+        outer = tk.Frame(self.root, bg=BG)
+        outer.pack(side='left', fill='both', expand=True, padx=54, pady=48)
+        self.label(outer, 'YOUR CAMPUS. YOUR STAGE.', 10, PURPLE, True).pack(anchor='w', pady=(0, 16))
+        self.label(outer, title, 30, bold=True).pack(anchor='w')
+        self.label(outer, subtitle, 13, MUTED, wraplength=450, justify='left').pack(anchor='w', pady=(10, 28))
+        return outer
+
+    def field(self, parent, title, value='', secret=False):
+        self.label(parent, title, 12, MUTED, True).pack(anchor='w', pady=(10, 6))
+        entry = ttk.Entry(parent, show='•' if secret else '')
+        entry.insert(0, str(value))
+        entry.pack(fill='x')
+        return entry
+
+    def choice(self, parent, title, values):
+        self.label(parent, title, 12, MUTED, True).pack(anchor='w', pady=(10, 6))
+        box = ttk.Combobox(parent, values=values, state='readonly')
+        box.pack(fill='x')
+        if values:
+            box.current(0)
+        return box
+
+    def welcome(self):
+        self.user_id = None
+        box = self.auth_layout('Welcome back.', 'Discover live events, find your favorite artists, and keep every ticket in one place.')
+        role = self.choice(box, 'I’m signing in as', ['Attendee', 'Organizer'])
+        username = self.field(box, 'Username')
+        password = self.field(box, 'Password', secret=True)
+        error = self.label(box, '', 12, '#b4435d')
+        error.pack(anchor='w', pady=10)
+        def submit():
+            result = self.service.login(role.get(), username.get().strip(), password.get())
             if not result:
-                messagebox.showerror("Error", "No event found.")
+                error.config(text='Check your username and password, then try again.')
                 return
+            self.role, self.user_id, self.username = role.get(), result[0], username.get().strip()
+            self.dashboard()
+        self.button(box, 'Sign in  →', submit, True).pack(fill='x', pady=(0, 12))
+        self.button(box, 'Create an account', self.register).pack(fill='x')
+        username.focus_set()
+        self.root.bind('<Return>', lambda event: self.run(submit))
 
-            # Get event id
-            event_id = result[0]
+    def register(self):
+        box = self.auth_layout('Find your people.', 'Create an account and make room for more live music.')
+        role = self.choice(box, 'Account type', ['Attendee', 'Organizer'])
+        fields = [self.field(box, name, secret=name=='Password') for name in ['Username', 'Password', 'Full name', 'Email']]
+        def submit():
+            values = [f.get().strip() if i != 1 else f.get() for i, f in enumerate(fields)]
+            if not all(values):
+                raise ValueError('Please complete every field.')
+            self.service.register(role.get(), *values)
+            messagebox.showinfo('You’re all set', 'Account created. You can now sign in.', parent=self.root)
+            self.welcome()
+        self.button(box, 'Create account', submit, True).pack(fill='x', pady=(20, 10))
+        self.button(box, '← Back to sign in', self.welcome).pack(fill='x')
 
-            # Confirm event deletion
-            confirm = messagebox.askyesno("Confirm Delete", f"Are you sure you want to delete {event_name}?")
+    def shell(self, title, subtitle, active='Overview'):
+        self.clear()
+        nav = tk.Frame(self.root, bg=NAV, width=214)
+        nav.pack(side='left', fill='y')
+        nav.pack_propagate(False)
+        self.label(nav, '◉ CampusStage', 20, 'white', True).pack(anchor='w', padx=20, pady=(30, 6))
+        self.label(nav, self.role.upper()+' SPACE', 10, '#a9a4c8').pack(anchor='w', padx=23, pady=(0, 32))
+        items = [('Overview', self.dashboard)]
+        if self.role == 'Attendee':
+            items += [('Discover events', self.events), ('Artists', self.artists), ('Venues', self.venues), ('My tickets', self.tickets), ('Book a ticket', self.purchase)]
+        else:
+            items += [('Manage events', lambda: self.edit('event')), ('Manage artists', lambda: self.edit('artist')), ('Manage venues', lambda: self.edit('venue')), ('Venue insights', self.insights), ('Remove an event', self.remove)]
+        for name, action in items:
+            ttk.Button(nav, text=name, style='Active.TButton' if name==active else 'Nav.TButton', command=lambda fn=action: self.run(fn)).pack(fill='x', padx=12, pady=3)
+        self.button(nav, 'Sign out', self.welcome).pack(side='bottom', fill='x', padx=18, pady=22)
+        self.label(nav, '@'+self.username, 12, '#c1bedb').pack(side='bottom', anchor='w', padx=23)
+        body = tk.Frame(self.root, bg=BG)
+        body.pack(side='left', fill='both', expand=True, padx=32, pady=30)
+        self.label(body, 'CAMPUSSTAGE  /  '+active.upper(), 10, PURPLE, True).pack(anchor='w')
+        self.label(body, title, 29, bold=True).pack(anchor='w', pady=(18, 7))
+        self.label(body, subtitle, 13, MUTED, wraplength=740, justify='left').pack(anchor='w', pady=(0, 24))
+        return body
 
-            if confirm:
-                # Soft delete: set is_deleted to TRUE
-                service.delete_event(event_id)
-                messagebox.showinfo("Success", f"{event_name} successfully deleted.")
+    @staticmethod
+    def display(value):
+        if isinstance(value, datetime):
+            return value.strftime('%b %d, %Y · %I:%M %p')
+        if isinstance(value, Decimal):
+            return f'${value:,.2f}'
+        return str(value) if value not in (None, '') else '—'
+
+    def table(self, parent, columns, rows, search=True):
+        rows = list(rows)
+        if search:
+            bar = tk.Frame(parent, bg=BG)
+            bar.pack(fill='x', pady=(0, 12))
+            query = tk.StringVar()
+            self.label(bar, 'Search', 12, MUTED).pack(side='left', padx=(0, 12))
+            ttk.Entry(bar, textvariable=query).pack(side='left', fill='x', expand=True)
+        frame = tk.Frame(parent, bg='white')
+        frame.pack(fill='both', expand=True)
+        tree = ttk.Treeview(frame, columns=[str(i) for i in range(len(columns))], show='headings', height=7)
+        for i, heading in enumerate(columns):
+            tree.heading(str(i), text=heading)
+            tree.column(str(i), width=180 if i==0 else 150, minwidth=100)
+        vs = ttk.Scrollbar(frame, orient='vertical', command=tree.yview)
+        hs = ttk.Scrollbar(frame, orient='horizontal', command=tree.xview)
+        tree.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
+        tree.grid(row=0, column=0, sticky='nsew')
+        vs.grid(row=0, column=1, sticky='ns')
+        hs.grid(row=1, column=0, sticky='ew')
+        frame.grid_rowconfigure(0, weight=1)
+        frame.grid_columnconfigure(0, weight=1)
+        tree.tag_configure('alternate', background='#f8f8fc')
+        count = self.label(parent, '', 11, MUTED)
+        count.pack(anchor='w', pady=(10, 0))
+        def render(*_):
+            tree.delete(*tree.get_children())
+            needle = query.get().casefold() if search else ''
+            filtered = [row for row in rows if needle in ' '.join(self.display(v) for v in row).casefold()]
+            for i, row in enumerate(filtered):
+                tree.insert('', 'end', values=[self.display(v) for v in row], tags=('alternate',) if i%2 else ())
+            count.config(text=f'{len(filtered)} results' if filtered else 'Nothing here yet. Try another search or explore a different section.')
+        if search:
+            query.trace_add('write', render)
+        render()
+        return tree
+
+    def dashboard(self):
+        events = self.service.list_events()
+        artists = self.service.list_artists()
+        venues = self.service.list_venues()
+        body = self.shell(f'Hello, {self.username}.', 'A little live music goes a long way. Here’s what’s happening on your stage.')
+        cards = tk.Frame(body, bg=BG)
+        cards.pack(fill='x', pady=(0, 24))
+        for i, (number, caption) in enumerate([(len(events), 'Events to explore'), (len(artists), 'Artists on the lineup'), (len(venues), 'Places to connect')]):
+            cards.columnconfigure(i, weight=1)
+            card = tk.Frame(cards, bg='white', padx=20, pady=18)
+            card.grid(row=0, column=i, sticky='ew', padx=(0, 12 if i<2 else 0))
+            self.label(card, str(number), 30, PURPLE, True).pack(anchor='w')
+            self.label(card, caption, 12, MUTED).pack(anchor='w', pady=(5, 0))
+        line = tk.Frame(body, bg=BG)
+        line.pack(fill='x', pady=(0, 16))
+        self.label(line, 'On the calendar', 18, bold=True).pack(side='left')
+        self.button(line, 'Book a ticket  →' if self.role=='Attendee' else 'Export events', self.purchase if self.role=='Attendee' else self.export, True).pack(side='right')
+        self.table(body, ['Event', 'Date & time', 'Venue'], [r[:3] for r in events])
+
+    def events(self):
+        body = self.shell('Find your next live moment.', 'Browse the lineup or narrow it down by artist and venue.', 'Discover events')
+        filters = tk.Frame(body, bg=BG)
+        filters.pack(fill='x', pady=(0, 18))
+        self.button(filters, 'All events', self.events).pack(side='left', padx=(0, 8))
+        self.button(filters, 'By artist', lambda: self.filtered_events('artist')).pack(side='left', padx=(0, 8))
+        self.button(filters, 'By venue', lambda: self.filtered_events('venue')).pack(side='left')
+        self.table(body, ['Event', 'Date & time', 'Venue'], [r[:3] for r in self.service.list_events()])
+
+    def filtered_events(self, kind):
+        body = self.shell('Explore by '+kind+'.', 'Choose a '+kind+' to see their events.', 'Discover events')
+        rows = self.service.list_artist_choices() if kind=='artist' else self.service.list_venue_choices()
+        if not rows:
+            self.label(body, 'No options available yet.').pack()
+            return
+        choice = self.choice(body, kind.title(), [r[1] for r in rows])
+        results = tk.Frame(body, bg=BG)
+        results.pack(fill='both', expand=True, pady=20)
+        def refresh(*_):
+            for child in results.winfo_children():
+                child.destroy()
+            identifier = rows[choice.current()][0]
+            data = self.service.events_by_artist(identifier) if kind=='artist' else self.service.events_by_venue(identifier)
+            self.table(results, ['Artist', 'Event', 'Date & time', 'Venue'] if kind=='artist' else ['Venue', 'Event', 'Date & time'], data)
+        choice.bind('<<ComboboxSelected>>', lambda event: self.run(refresh))
+        refresh()
+
+    def artists(self, popular=False):
+        body = self.shell('Meet the lineup.', 'Find a familiar favorite or discover your next obsession.', 'Artists')
+        self.button(body, 'Show all artists' if popular else 'Popular artists · 2+ events', lambda: self.artists(not popular)).pack(anchor='w', pady=(0, 18))
+        self.table(body, ['Artist', 'Genre'], self.service.popular_artists() if popular else self.service.list_artists())
+
+    def venues(self):
+        body = self.shell('Every stage has a story.', 'Explore the spaces bringing your campus together.', 'Venues')
+        self.table(body, ['Venue', 'Address', 'City', 'State', 'Capacity'], self.service.list_venues())
+
+    def tickets(self):
+        body = self.shell('Your tickets, all together.', 'Your plans for the next great night out.', 'My tickets')
+        self.button(body, 'Export tickets as CSV', self.export).pack(anchor='w', pady=(0, 18))
+        self.table(body, ['Event', 'Date & time', 'Venue', 'Price', 'Tier'], self.service.list_my_tickets(self.user_id))
+
+    def purchase(self):
+        body = self.shell('Make it a plan.', 'Choose your event and enter the ticket details.', 'Book a ticket')
+        rows = self.service.list_available_events()
+        if not rows:
+            self.label(body, 'No events are available right now. Check back soon.').pack(anchor='w')
+            return
+        box = tk.Frame(body, bg='white', padx=28, pady=22)
+        box.pack(fill='x')
+        choice = self.choice(box, 'Event', [f'{r[1]} · {self.display(r[2])} · {r[3]}' for r in rows])
+        price = self.field(box, 'Ticket price ($)')
+        tier = self.choice(box, 'Ticket tier', ['General', 'VIP'])
+        def submit():
+            try:
+                amount = Decimal(price.get())
+            except InvalidOperation:
+                raise ValueError('Enter a valid ticket price.')
+            if not amount.is_finite() or amount < 0 or amount > Decimal('99999999.99') or amount.as_tuple().exponent < -2:
+                raise ValueError('Enter a nonnegative price with at most two decimal places.')
+            self.service.purchase_ticket(rows[choice.current()][0], self.user_id, amount, tier.get())
+            self.tickets()
+        self.button(box, 'Confirm booking  →', submit, True).pack(anchor='w', pady=(24, 0))
+
+    def edit(self, kind):
+        plural = {'event':'events', 'artist':'artists', 'venue':'venues'}[kind]
+        rows = getattr(self.service, 'list_editable_'+plural)()
+        body = self.shell('Make the details count.', 'Select a '+kind+' and update its information.', 'Manage '+plural)
+        if not rows:
+            self.label(body, 'Nothing available to edit yet.').pack(anchor='w')
+            return
+        choice = self.choice(body, kind.title(), [r[1] for r in rows])
+        labels = {'event':['Event name', 'Date & time (YYYY-MM-DD HH:MM:SS)'], 'artist':['Artist name', 'Genre'], 'venue':['Address', 'City', 'State', 'Capacity']}[kind]
+        fields = [self.field(body, label) for label in labels]
+        def populate(*_):
+            row = rows[choice.current()]
+            if kind=='venue':
+                details = self.service.db.fetch_one('SELECT address, city, state, capacity FROM Venue WHERE venueID=%s', (row[0],))
             else:
-                messagebox.showinfo("Cancelled", "Event deletion cancelled.")
+                details = row[1:]
+            for entry, value in zip(fields, details):
+                entry.delete(0, 'end')
+                entry.insert(0, str(value or ''))
+        choice.bind('<<ComboboxSelected>>', lambda event: self.run(populate))
+        populate()
+        def save():
+            values = [f.get().strip() for f in fields]
+            identifier = rows[choice.current()][0]
+            if kind in ('event', 'artist') and not all(values):
+                raise ValueError('Please complete every field.')
+            if kind=='event':
+                datetime.fromisoformat(values[1])
+                self.service.update_event(*values, identifier)
+            elif kind=='artist':
+                self.service.update_artist(*values, identifier)
+            else:
+                capacity = int(values[3])
+                if capacity <= 0 or not values[0]:
+                    raise ValueError('Enter an address and a positive capacity.')
+                self.service.update_venue(*values[:3], capacity, identifier)
+            messagebox.showinfo('Changes saved', kind.title()+' information updated.', parent=self.root)
+            self.edit(kind)
+        self.button(body, 'Save changes', save, True).pack(anchor='w', pady=22)
 
-        except Exception as e:
-            messagebox.showerror("Error", f"An error occurred: {e}")
+    def insights(self):
+        body = self.shell('A view from every venue.', 'See how live events are distributed across campus.', 'Venue insights')
+        self.table(body, ['Venue', 'Event count'], self.service.event_count_by_venue())
 
-    # Delete event button
-    tk.Button(root, text="Delete Event", command=confirm_deletion).pack(pady=10)
+    def remove(self):
+        body = self.shell('Keep the calendar current.', 'Removed events are hidden from discovery and ticket listings.', 'Remove an event')
+        rows = self.service.list_editable_events()
+        if not rows:
+            self.label(body, 'There are no events to remove.').pack(anchor='w')
+            return
+        choice = self.choice(body, 'Event to remove', [r[1] for r in rows])
+        def submit():
+            row = rows[choice.current()]
+            if messagebox.askyesno('Remove event?', f'Remove “{row[1]}” from the calendar?', parent=self.root):
+                self.service.delete_event(row[0])
+                self.remove()
+        self.button(body, 'Remove selected event', submit).pack(anchor='w', pady=24)
 
-    # Back button
-    tk.Button(root, text="Back", command=lambda: organizer_operations(organizer_ID)).pack(pady=20)
-
-
-
-
-# Aggregation/group by
-# Event count by venue
-# Counts the number of events at each venue and orders by venue with most events first
-def event_count_by_venue(organizer_ID):
-    clear_window()
-    tk.Label(root, text="Event Count by Venue", font=("", 16, "bold")).pack(pady=10)
-
-    # GROUP BY QUERY
-    results = service.event_count_by_venue()
-
-    if not results:
-        messagebox.showinfo("Info", "No event data available.")
-        return
-
-    # Results
-    for venue_name, num_events in results:
-        tk.Label(root, text=f"{venue_name}: {num_events} event(s)").pack()
-
-    tk.Button(root, text="Back", command=lambda: organizer_operations(organizer_ID)).pack(pady=20)
-
-
-# Feature with subquery
-# Artists with two or more events
-def popular_artists(attendee_id):
-    clear_window()
-    tk.Label(root, text="Popular Artists (2+ Events)", font=("", 16, "bold")).pack(pady=10)
-
-    # Query with subquery
-    results = service.popular_artists()
-
-    # If no result, show error
-    if not results:
-        messagebox.showerror("Error", "No artists found with 2+ events.")
-        return
-
-    # Display artist name and genre
-    for name, genre in results:
-        tk.Label(root, text=f"{name} | {genre}").pack()
-
-    # Back button
-    tk.Button(root, text="Back", command=lambda: attendee_operations(attendee_id)).pack(pady=20)
-
-
-
-def export_events_to_csv():
-    file_path = service.export_events()
-    if file_path is None:
-        messagebox.showerror("Error", "No events to export.")
-        return
-    messagebox.showinfo("Success", f"Events exported to '{file_path.name}'.\n\nFile Path: {file_path}")
-
-
-def export_my_tickets_to_csv(attendee_id):
-    file_path = service.export_tickets(attendee_id[0])
-    if file_path is None:
-        messagebox.showerror("Error", "You have no tickets to export.")
-        return
-    messagebox.showinfo("Success", f"Tickets exported to '{file_path.name}'.\n\nFile Path: {file_path}")
+    def export(self):
+        directory = filedialog.askdirectory(title='Choose where to save your CSV', parent=self.root)
+        if not directory:
+            return
+        path = self.service.export_tickets(self.user_id, directory) if self.role=='Attendee' else self.service.export_events(directory)
+        messagebox.showinfo('Export complete' if path else 'No data', f'Saved to {path}' if path else 'There is nothing to export yet.', parent=self.root)
 
 
 def main():
-    global root, service
-    service = MusicService()
+    root = tk.Tk()
+    service = None
     try:
-        root = tk.Tk()
-        root.title("Music Events App")
-        startScreen()
+        service = MusicService()
+        CampusStageApp(root, service)
         root.mainloop()
+    except Exception as error:
+        messagebox.showerror('Unable to open CampusStage', str(error), parent=root)
     finally:
-        service.close()
+        if service:
+            service.close()
+        try:
+            root.destroy()
+        except tk.TclError:
+            pass
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

@@ -24,9 +24,9 @@ class Database:
         #Make Connection
         self.conn = mysql.connector.connect(
             host=os.environ.get("DB_HOST", "localhost"),
+            port=int(os.environ.get("DB_PORT", "3306")),
             user=os.environ.get("DB_USER", "root"),
             password=os.environ["DB_PASSWORD"],
-            auth_plugin='mysql_native_password',
             database=os.environ.get("DB_NAME", "CampusStage"))
 
         #create cursor object
