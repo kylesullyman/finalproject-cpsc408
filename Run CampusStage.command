@@ -11,4 +11,5 @@ if ! docker info >/dev/null 2>&1; then
   done
 fi
 docker compose up -d --wait
+.venv/bin/python -m scripts.prepare_demo
 exec .venv/bin/python musicApp.py

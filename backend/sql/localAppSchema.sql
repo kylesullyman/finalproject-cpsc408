@@ -13,3 +13,9 @@ INSERT INTO Ticket SELECT t.ticketID,e.ticketPrice,'General',DATE(t.reservationD
 CREATE VIEW vArtistInfo AS SELECT name,genre FROM Artist;
 CREATE VIEW vVenueInfo AS SELECT name,address,city,state,capacity FROM Venue;
 CREATE VIEW vEventInfo AS SELECT e.name AS event_name,e.date,v.name AS venue_name,v.city,v.state FROM Event e JOIN Venue v ON e.venueID=v.venueID WHERE e.is_deleted=FALSE;
+
+-- Booking uses the desktop event as its source of truth.
+ALTER TABLE Event ADD COLUMN ticketPrice DECIMAL(10,2) NOT NULL DEFAULT 0;
+ALTER TABLE Event ADD COLUMN reservationLimit INT NOT NULL DEFAULT 100;
+UPDATE Event e JOIN Events source ON source.eventID=e.eventID
+SET e.ticketPrice=source.ticketPrice,e.reservationLimit=source.reservationLimit;

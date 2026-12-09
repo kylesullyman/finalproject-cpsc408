@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from backend.services import MusicService
 
 BG = '#f4f5fa'
@@ -18,9 +18,10 @@ class CampusStageApp:
         self.user_id = None
         self.role = 'Attendee'
         self.username = ''
+        self.notice = ''
         root.title('CampusStage • Live music, closer to you')
-        root.geometry('1120x760')
-        root.minsize(900, 680)
+        root.geometry('1220x820')
+        root.minsize(1060, 760)
         root.configure(bg=BG)
         root.option_add('*Font', ('Helvetica', 13))
         style = ttk.Style(root)
@@ -32,10 +33,10 @@ class CampusStageApp:
         style.configure('Nav.TButton', background=NAV, foreground='#d2d2e5', anchor='w', padding=(18, 13))
         style.map('Nav.TButton', background=[('active', '#363451')])
         style.configure('Active.TButton', background='#454064', foreground='white', anchor='w', padding=(18, 13))
-        style.configure('TEntry', padding=9, fieldbackground='white', foreground=INK)
+        style.configure('TEntry', padding=9, fieldbackground='white', foreground=INK, borderwidth=1, relief='flat')
         style.configure('TCombobox', padding=8, fieldbackground='white', foreground=INK)
         style.configure('Treeview', background='white', fieldbackground='white', foreground=INK, rowheight=44, borderwidth=0)
-        style.configure('Treeview.Heading', background='#ececf5', foreground=MUTED, padding=12, font=('Helvetica', 11, 'bold'))
+        style.configure('Treeview.Heading', background='#ececf5', foreground=MUTED, padding=12, font=('Helvetica', 11, 'bold'), relief='flat', borderwidth=0)
         style.map('Treeview', background=[('selected', '#e6e1ff')], foreground=[('selected', INK)])
         self.welcome()
 
@@ -127,6 +128,9 @@ class CampusStageApp:
         self.button(box, 'Create account', submit, True).pack(fill='x', pady=(20, 10))
         self.button(box, '← Back to sign in', self.welcome).pack(fill='x')
 
+    def flash(self, text):
+        self.notice = text
+
     def shell(self, title, subtitle, active='Overview'):
         self.clear()
         nav = tk.Frame(self.root, bg=NAV, width=214)
@@ -148,6 +152,9 @@ class CampusStageApp:
         self.label(body, 'CAMPUSSTAGE  /  '+active.upper(), 10, PURPLE, True).pack(anchor='w')
         self.label(body, title, 29, bold=True).pack(anchor='w', pady=(18, 7))
         self.label(body, subtitle, 13, MUTED, wraplength=740, justify='left').pack(anchor='w', pady=(0, 24))
+        if self.notice:
+            self.label(body, '✓  '+self.notice, 12, '#216b51', bg='#e2f3eb', anchor='w', padx=16, pady=12).pack(fill='x', pady=(0, 16))
+            self.notice = ''
         return body
 
     @staticmethod
@@ -196,13 +203,13 @@ class CampusStageApp:
         return tree
 
     def dashboard(self):
-        events = self.service.list_events()
+        events = self.service.list_available_events()
         artists = self.service.list_artists()
         venues = self.service.list_venues()
         body = self.shell(f'Hello, {self.username}.', 'A little live music goes a long way. Here’s what’s happening on your stage.')
         cards = tk.Frame(body, bg=BG)
         cards.pack(fill='x', pady=(0, 24))
-        for i, (number, caption) in enumerate([(len(events), 'Events to explore'), (len(artists), 'Artists on the lineup'), (len(venues), 'Places to connect')]):
+        for i, (number, caption) in enumerate([(len(events), 'Upcoming events'), (len(artists), 'Artists on the lineup'), (len(venues), 'Places to connect')]):
             cards.columnconfigure(i, weight=1)
             card = tk.Frame(cards, bg='white', padx=20, pady=18)
             card.grid(row=0, column=i, sticky='ew', padx=(0, 12 if i<2 else 0))
@@ -212,16 +219,80 @@ class CampusStageApp:
         line.pack(fill='x', pady=(0, 16))
         self.label(line, 'On the calendar', 18, bold=True).pack(side='left')
         self.button(line, 'Book a ticket  →' if self.role=='Attendee' else 'Export events', self.purchase if self.role=='Attendee' else self.export, True).pack(side='right')
-        self.table(body, ['Event', 'Date & time', 'Venue'], [r[:3] for r in events])
+        if events:
+            featured = events[0]
+            banner = tk.Frame(body, bg=NAV, padx=24, pady=20)
+            banner.pack(fill='x', pady=(0, 18))
+            self.label(banner, 'NEXT ON CAMPUS  /  '+featured[2].strftime('%b %d').upper(), 10, '#bdb3ff', True).pack(anchor='w')
+            self.label(banner, featured[1], 24, 'white', True).pack(anchor='w', pady=(8, 5))
+            self.label(banner, featured[3]+'  ·  '+featured[6], 12, '#d6d2e8').pack(anchor='w')
+        self.table(body, ['Event', 'Date & time', 'Venue'], [(r[1],r[2],r[3]) for r in events])
+
+    def scroll_area(self, parent):
+        outer = tk.Frame(parent, bg=BG)
+        outer.pack(fill='both', expand=True)
+        canvas = tk.Canvas(outer, bg=BG, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(outer, orient='vertical', command=canvas.yview)
+        scrollbar.pack(side='right', fill='y')
+        canvas.pack(side='left', fill='both', expand=True)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        content = tk.Frame(canvas, bg=BG)
+        window = canvas.create_window((0,0), window=content, anchor='nw')
+        content.bind('<Configure>', lambda event: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda event: canvas.itemconfigure(window, width=event.width))
+        def wheel(event):
+            if event.delta:
+                canvas.yview_scroll(-1 if event.delta>0 else 1, 'units')
+        # Scope wheel events to this screen; destroying it removes the binding.
+        def bind_wheel(widget):
+            widget.bind('<MouseWheel>', wheel)
+            for child in widget.winfo_children():
+                bind_wheel(child)
+        content.bind_wheel = lambda: bind_wheel(content)
+        return content
 
     def events(self):
-        body = self.shell('Find your next live moment.', 'Browse the lineup or narrow it down by artist and venue.', 'Discover events')
+        rows = self.service.list_available_events()
+        body = self.shell('Find your next live moment.', 'The lineup is calling. Explore upcoming shows and reserve your spot.', 'Discover events')
         filters = tk.Frame(body, bg=BG)
         filters.pack(fill='x', pady=(0, 18))
-        self.button(filters, 'All events', self.events).pack(side='left', padx=(0, 8))
-        self.button(filters, 'By artist', lambda: self.filtered_events('artist')).pack(side='left', padx=(0, 8))
+        query = tk.StringVar()
+        self.label(filters, 'Search the lineup', 12, MUTED).pack(side='left', padx=(0,12))
+        ttk.Entry(filters, textvariable=query).pack(side='left', fill='x', expand=True, padx=(0,12))
+        self.button(filters, 'By artist', lambda: self.filtered_events('artist')).pack(side='left', padx=(0,8))
         self.button(filters, 'By venue', lambda: self.filtered_events('venue')).pack(side='left')
-        self.table(body, ['Event', 'Date & time', 'Venue'], [r[:3] for r in self.service.list_events()])
+        area = self.scroll_area(body)
+        def render(*_):
+            for child in area.winfo_children():
+                child.destroy()
+            filtered = [r for r in rows if query.get().casefold() in ' '.join(str(v) for v in (r[1],r[3],r[6])).casefold()]
+            if not filtered:
+                self.label(area, 'No shows found', 22, bold=True).pack(pady=(60,12))
+                self.label(area, 'Try another artist, venue or event name.', 13, MUTED).pack()
+            for row in filtered:
+                card = tk.Frame(area, bg='white', padx=20, pady=20, highlightbackground='#e4e3ef', highlightthickness=1)
+                card.pack(fill='x', pady=(0,14), padx=(0,10))
+                badge = tk.Frame(card, bg='#eeeafa', padx=15, pady=12)
+                badge.pack(side='left', padx=(0,20))
+                self.label(badge, row[2].strftime('%b').upper(), 11, PURPLE, True).pack()
+                self.label(badge, row[2].strftime('%d'), 28, PURPLE, True).pack()
+                action = tk.Frame(card, bg='white')
+                action.pack(side='right', padx=(16,0))
+                self.label(action, 'Free entry' if row[4]==0 else self.display(row[4]), 22, bold=True).pack(anchor='e')
+                self.label(action, f'{row[5]:,} spots left' if row[5] else 'Sold out', 11, MUTED).pack(anchor='e', pady=5)
+                button = self.button(action, 'View & book  →', lambda ident=row[0]: self.purchase(ident), True)
+                button.pack(pady=(6,0))
+                if not row[5]:
+                    button.state(['disabled'])
+                info = tk.Frame(card, bg='white')
+                info.pack(side='left', fill='both', expand=True)
+                self.label(info, row[1], 20, bold=True, anchor='w').pack(anchor='w')
+                self.label(info, row[6], 12, PURPLE, wraplength=360, justify='left').pack(anchor='w', pady=(6,10))
+                self.label(info, row[3], 12, MUTED, wraplength=360, justify='left').pack(anchor='w')
+                self.label(info, row[2].strftime('%A · %I:%M %p'), 11, MUTED).pack(anchor='w', pady=(5,0))
+            area.bind_wheel()
+        query.trace_add('write', render)
+        render()
 
     def filtered_events(self, kind):
         body = self.shell('Explore by '+kind+'.', 'Choose a '+kind+' to see their events.', 'Discover events')
@@ -250,32 +321,59 @@ class CampusStageApp:
         body = self.shell('Every stage has a story.', 'Explore the spaces bringing your campus together.', 'Venues')
         self.table(body, ['Venue', 'Address', 'City', 'State', 'Capacity'], self.service.list_venues())
 
-    def tickets(self):
-        body = self.shell('Your tickets, all together.', 'Your plans for the next great night out.', 'My tickets')
-        self.button(body, 'Export tickets as CSV', self.export).pack(anchor='w', pady=(0, 18))
-        self.table(body, ['Event', 'Date & time', 'Venue', 'Price', 'Tier'], self.service.list_my_tickets(self.user_id))
+    def tickets(self, history=False):
+        rows = self.service.list_my_tickets(self.user_id)
+        upcoming = [row for row in rows if row[1]>datetime.now()]
+        body = self.shell('Your tickets, all together.', 'Upcoming plans at a glance. Your past reservations stay in ticket history.', 'My tickets')
+        actions = tk.Frame(body, bg=BG)
+        actions.pack(fill='x', pady=(0,18))
+        self.label(actions, f'{len(upcoming)} upcoming ticket'+('' if len(upcoming)==1 else 's'), 17, bold=True).pack(side='left')
+        self.button(actions, 'Show upcoming' if history else 'Ticket history', lambda: self.tickets(not history)).pack(side='right', padx=(10,0))
+        self.button(actions, 'Export all tickets', self.export).pack(side='right')
+        shown = [r for r in rows if r[1]<=datetime.now()] if history else upcoming
+        self.table(body, ['Event', 'Date & time', 'Venue', 'Price', 'Tier'], shown)
 
-    def purchase(self):
-        body = self.shell('Make it a plan.', 'Choose your event and enter the ticket details.', 'Book a ticket')
+    def purchase(self, event_id=None):
+        body = self.shell('Your next night out.', 'Review your reservation. Ticket prices are set by the event.', 'Book a ticket')
         rows = self.service.list_available_events()
         if not rows:
-            self.label(body, 'No events are available right now. Check back soon.').pack(anchor='w')
+            self.label(body, 'No upcoming events are available. Check back soon.').pack(anchor='w')
             return
-        box = tk.Frame(body, bg='white', padx=28, pady=22)
+        box = tk.Frame(body, bg='white', padx=28, pady=24)
         box.pack(fill='x')
-        choice = self.choice(box, 'Event', [f'{r[1]} · {self.display(r[2])} · {r[3]}' for r in rows])
-        price = self.field(box, 'Ticket price ($)')
-        tier = self.choice(box, 'Ticket tier', ['General', 'VIP'])
+        choice = self.choice(box, 'Choose your event', [r[1] for r in rows])
+        if event_id is not None:
+            choice.current(next((i for i,r in enumerate(rows) if r[0]==event_id),0))
+        details = tk.Frame(box, bg='white')
+        details.pack(fill='x', pady=18)
         def submit():
+            button.state(['disabled'])
             try:
-                amount = Decimal(price.get())
-            except InvalidOperation:
-                raise ValueError('Enter a valid ticket price.')
-            if not amount.is_finite() or amount < 0 or amount > Decimal('99999999.99') or amount.as_tuple().exponent < -2:
-                raise ValueError('Enter a nonnegative price with at most two decimal places.')
-            self.service.purchase_ticket(rows[choice.current()][0], self.user_id, amount, tier.get())
+                ticket_id = self.service.purchase_ticket(rows[choice.current()][0], self.user_id)
+            except Exception:
+                button.state(['!disabled'])
+                raise
+            self.flash(f'Reservation confirmed · Ticket #{ticket_id}. You’re on the list!')
             self.tickets()
-        self.button(box, 'Confirm booking  →', submit, True).pack(anchor='w', pady=(24, 0))
+        button = self.button(box, 'Confirm reservation  →', submit, True)
+        button.pack(fill='x', pady=(12,0))
+        def refresh(*_):
+            for child in details.winfo_children():
+                child.destroy()
+            row = rows[choice.current()]
+            self.label(details, row[1], 26, bold=True).pack(anchor='w')
+            self.label(details, row[6], 13, PURPLE, wraplength=650, justify='left').pack(anchor='w', pady=(6,20))
+            for label, value in [('When',self.display(row[2])),('Where',row[3]),('Admission','General admission · 1 ticket'),('Availability',f'{row[5]:,} spots remaining')]:
+                line = tk.Frame(details, bg='white')
+                line.pack(fill='x', pady=6)
+                self.label(line, label, 12, MUTED, width=14, anchor='w').pack(side='left')
+                self.label(line, value, 13, bold=True).pack(side='left')
+            ttk.Separator(details).pack(fill='x', pady=20)
+            self.label(details, 'Ticket price  '+('FREE' if row[4]==0 else self.display(row[4])), 24, PURPLE, True).pack(anchor='w')
+            self.label(details, 'Demo reservation only · No payment is collected.', 11, MUTED).pack(anchor='w', pady=(8,0))
+            button.state(['!disabled'] if row[5] else ['disabled'])
+        choice.bind('<<ComboboxSelected>>', refresh)
+        refresh()
 
     def edit(self, kind):
         plural = {'event':'events', 'artist':'artists', 'venue':'venues'}[kind]
@@ -290,7 +388,7 @@ class CampusStageApp:
         def populate(*_):
             row = rows[choice.current()]
             if kind=='venue':
-                details = self.service.db.fetch_one('SELECT address, city, state, capacity FROM Venue WHERE venueID=%s', (row[0],))
+                details = self.service.venue_details(row[0])
             else:
                 details = row[1:]
             for entry, value in zip(fields, details):
@@ -313,7 +411,7 @@ class CampusStageApp:
                 if capacity <= 0 or not values[0]:
                     raise ValueError('Enter an address and a positive capacity.')
                 self.service.update_venue(*values[:3], capacity, identifier)
-            messagebox.showinfo('Changes saved', kind.title()+' information updated.', parent=self.root)
+            self.flash(kind.title()+' information saved successfully.')
             self.edit(kind)
         self.button(body, 'Save changes', save, True).pack(anchor='w', pady=22)
 
@@ -332,6 +430,7 @@ class CampusStageApp:
             row = rows[choice.current()]
             if messagebox.askyesno('Remove event?', f'Remove “{row[1]}” from the calendar?', parent=self.root):
                 self.service.delete_event(row[0])
+                self.flash('Event removed from the calendar.')
                 self.remove()
         self.button(body, 'Remove selected event', submit).pack(anchor='w', pady=24)
 

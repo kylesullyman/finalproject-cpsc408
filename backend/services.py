@@ -1,5 +1,6 @@
 from .database import Database
 from .reports import write_csv
+import re
 
 
 class MusicService:
@@ -26,6 +27,12 @@ class MusicService:
     def register(self, account_type, username, password, name, email):
         if not all((account_type, username, password, name, email)):
             raise ValueError("Please enter a value for all items.")
+        if len(username) > 50 or len(name) > 100 or len(email) > 100:
+            raise ValueError("Username, name or email is too long.")
+        if len(password) < 6:
+            raise ValueError("Use a password with at least 6 characters.")
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise ValueError("Enter a valid email address.")
         table = self._account_table(account_type)
         result = self.db.fetch_one(
             f"SELECT COUNT(*) FROM {table} WHERE username = %s", (username,)
@@ -62,21 +69,48 @@ class MusicService:
         return self.db.fetch_all(query, ())
 
     def list_available_events(self):
-        query = """
-        SELECT eventID, Event.name, Event.date, Venue.name
-        FROM Event
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE Event.is_deleted = FALSE
-        ORDER BY Event.date ASC;
-        """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all("""
+            SELECT e.eventID, e.name, e.date, v.name, e.ticketPrice,
+                   GREATEST(LEAST(e.reservationLimit,v.capacity)-
+                     (SELECT COUNT(*) FROM Ticket t WHERE t.eventID=e.eventID),0),
+                   COALESCE((SELECT GROUP_CONCAT(a.name ORDER BY a.name SEPARATOR ', ')
+                     FROM ArtistEvent ae JOIN Artist a ON a.artistID=ae.artistID
+                     WHERE ae.eventID=e.eventID),'Lineup to be announced')
+            FROM Event e JOIN Venue v ON e.venueID=v.venueID
+            WHERE e.is_deleted=FALSE AND e.date>NOW()
+            ORDER BY e.date
+        """)
 
-    def purchase_ticket(self, event_id, attendee_id, price, tier):
-        query = """
-        INSERT INTO Ticket (eventID, attendeeID, price, tier, purchaseDate)
-        VALUES (%s, %s, %s, %s, NOW())
-        """
-        return self.db.execute_query(query, (event_id, attendee_id, price, tier))
+    def purchase_ticket(self, event_id, attendee_id):
+        """Serialize reservations on the event row and use its authoritative price."""
+        self.db.conn.commit()  # End the previous read snapshot before locking.
+        try:
+            self.db.conn.start_transaction()
+            self.db.cursor.execute("""
+                SELECT e.ticketPrice, LEAST(e.reservationLimit,v.capacity),
+                       e.is_deleted, e.date>NOW()
+                FROM Event e JOIN Venue v ON e.venueID=v.venueID
+                WHERE e.eventID=%s FOR UPDATE
+            """, (event_id,))
+            event = self.db.cursor.fetchone()
+            if not event or event[2] or not event[3]:
+                raise ValueError('This event is no longer available for booking.')
+            self.db.cursor.execute('SELECT COUNT(*) FROM Ticket WHERE eventID=%s', (event_id,))
+            if self.db.cursor.fetchone()[0] >= event[1]:
+                raise ValueError('This event is sold out. Please choose another event.')
+            self.db.cursor.execute("""
+                INSERT INTO Ticket (eventID, attendeeID, price, tier, purchaseDate)
+                VALUES (%s,%s,%s,'General',CURRENT_DATE)
+            """, (event_id, attendee_id, event[0]))
+            ticket_id = self.db.cursor.lastrowid
+            self.db.conn.commit()
+            return ticket_id
+        except Exception:
+            self.db.conn.rollback()
+            raise
+
+    def venue_details(self, venue_id):
+        return self.db.fetch_one('SELECT address, city, state, capacity FROM Venue WHERE venueID=%s', (venue_id,))
 
     def list_my_tickets(self, attendee_id):
         query = """
