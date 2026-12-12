@@ -75,3 +75,9 @@ CREATE TABLE EventOrganizers (
     FOREIGN KEY (eventID)     REFERENCES Events(eventID),
     FOREIGN KEY (organizerID) REFERENCES Organizers(organizerID)
 );
+
+# Indexes on the columns the app searches and sorts by
+
+CREATE INDEX event_name_index     ON Events(name);
+CREATE INDEX performer_name_index ON Performers(name);
+CREATE INDEX venue_name_index     ON Venues(name);

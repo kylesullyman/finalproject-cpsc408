@@ -1,13 +1,17 @@
 from .database import Database
+from .maintenance import create_views
 from .reports import write_csv
 
 
-class MusicService:
+class CampusStageService:
     def __init__(self, database=None):
         self.db = database if database is not None else Database()
+        create_views(self.db)
 
     def close(self):
         self.db.close()
+
+    # ---------- Accounts ----------
 
     @staticmethod
     def _account_table(account_type):
@@ -37,218 +41,262 @@ class MusicService:
             (username, password, name, email),
         )
 
+    # ---------- Browsing (views) ----------
+
     def list_events(self):
         query = """
-        SELECT *
+        SELECT event_name, eventDate, eventTime, venue_name, location, ticketPrice
         FROM vEventInfo
-        ORDER BY date ASC;
+        ORDER BY eventDate, eventTime;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
-    def list_artists(self):
+    def list_performers(self):
         query = """
-        SELECT *
-        FROM vArtistInfo
+        SELECT name, genre
+        FROM vPerformerInfo
         ORDER BY name;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
     def list_venues(self):
         query = """
-        SELECT *
+        SELECT name, location, capacity
         FROM vVenueInfo
-        ORDER BY city;
+        ORDER BY name;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
+
+    # ---------- Tickets (Has / Reserves) ----------
 
     def list_available_events(self):
+        # Scheduled events with seats left.
+        # Seats = the smaller of the event's reservationLimit and the venue's capacity.
         query = """
-        SELECT eventID, Event.name, Event.date, Venue.name
-        FROM Event
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE Event.is_deleted = FALSE
-        ORDER BY Event.date ASC;
+        SELECT Events.eventID, Events.name, Events.eventDate, Venues.name, Events.ticketPrice,
+               LEAST(Events.reservationLimit, Venues.capacity) - COUNT(Tickets.ticketID) AS seats_left
+        FROM Events
+        INNER JOIN Venues ON Events.venueID = Venues.venueID
+        LEFT JOIN Tickets ON Tickets.eventID = Events.eventID AND Tickets.status = 'Reserved'
+        WHERE Events.status = 'Scheduled'
+        GROUP BY Events.eventID
+        HAVING seats_left > 0
+        ORDER BY Events.eventDate;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
-    def purchase_ticket(self, event_id, attendee_id, price, tier):
-        query = """
-        INSERT INTO Ticket (eventID, attendeeID, price, tier, purchaseDate)
-        VALUES (%s, %s, %s, %s, NOW())
-        """
-        return self.db.execute_query(query, (event_id, attendee_id, price, tier))
+    def reserve_ticket(self, event_id, attendee_id):
+        # Transaction: lock the event row, check it is still open and has room, then insert.
+        # The lock stops two attendees from taking the last seat at the same time.
+        with self.db.transaction() as cursor:
+            cursor.execute(
+                """
+                SELECT Events.status, LEAST(Events.reservationLimit, Venues.capacity)
+                FROM Events
+                INNER JOIN Venues ON Events.venueID = Venues.venueID
+                WHERE Events.eventID = %s
+                FOR UPDATE;
+                """,
+                (event_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise ValueError("Event not found.")
+            status, seat_limit = row
+            if status != "Scheduled":
+                raise ValueError("This event has been cancelled.")
+
+            cursor.execute(
+                "SELECT COUNT(*) FROM Tickets WHERE eventID = %s AND status = 'Reserved';",
+                (event_id,),
+            )
+            if cursor.fetchone()[0] >= seat_limit:
+                raise ValueError("This event is full.")
+
+            cursor.execute(
+                "INSERT INTO Tickets (eventID, attendeeID) VALUES (%s, %s);",
+                (event_id, attendee_id),
+            )
 
     def list_my_tickets(self, attendee_id):
         query = """
-        SELECT Event.name, Event.date, Venue.name, Ticket.price, Ticket.tier
-        FROM Ticket
-        INNER JOIN Event ON Ticket.eventID = Event.eventID
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE Ticket.attendeeID = %s
-        AND Event.is_deleted = FALSE
-        ORDER BY Event.date ASC;
+        SELECT Tickets.ticketID, Events.name, Events.eventDate, Events.eventTime,
+               Venues.name, Events.ticketPrice, Tickets.status
+        FROM Tickets
+        INNER JOIN Events ON Tickets.eventID = Events.eventID
+        INNER JOIN Venues ON Events.venueID = Venues.venueID
+        WHERE Tickets.attendeeID = %s
+        ORDER BY Events.eventDate;
         """
         return self.db.fetch_all(query, (attendee_id,))
 
-    def list_artist_choices(self):
+    def cancel_ticket(self, ticket_id, attendee_id):
+        # attendeeID in the WHERE so an attendee can only cancel their own ticket
         query = """
-        SELECT artistID, name
-        FROM Artist
+        UPDATE Tickets
+        SET status = 'Cancelled'
+        WHERE ticketID = %s AND attendeeID = %s AND status = 'Reserved';
+        """
+        if self.db.execute_query(query, (ticket_id, attendee_id)) == 0:
+            raise ValueError("Ticket not found or already cancelled.")
+
+    # ---------- Features (Event M:N Performer) ----------
+
+    def list_performer_choices(self):
+        query = """
+        SELECT performerID, name
+        FROM Performers
         ORDER BY name;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
-    def events_by_artist(self, artist_id):
+    def events_by_performer(self, performer_id):
         query = """
-        SELECT Artist.name, Event.name, Event.date, Venue.name
-        FROM Event
-        INNER JOIN ArtistEvent ON Event.eventID = ArtistEvent.eventID
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        INNER JOIN Artist ON ArtistEvent.artistID = Artist.artistID
-        WHERE ArtistEvent.artistID = %s
-        AND Event.is_deleted = FALSE
-        ORDER BY Event.date;
+        SELECT Performers.name, Events.name, Events.eventDate, Venues.name
+        FROM Events
+        INNER JOIN EventPerformers ON Events.eventID = EventPerformers.eventID
+        INNER JOIN Performers ON EventPerformers.performerID = Performers.performerID
+        INNER JOIN Venues ON Events.venueID = Venues.venueID
+        WHERE EventPerformers.performerID = %s
+        AND Events.status = 'Scheduled'
+        ORDER BY Events.eventDate;
         """
-        return self.db.fetch_all(query, (artist_id,))
+        return self.db.fetch_all(query, (performer_id,))
+
+    def popular_performers(self):
+        # Subquery: performers featured at 2+ scheduled events
+        query = """
+        SELECT name, genre
+        FROM Performers
+        WHERE performerID IN (
+            SELECT EventPerformers.performerID
+            FROM EventPerformers
+            INNER JOIN Events ON EventPerformers.eventID = Events.eventID
+            WHERE Events.status = 'Scheduled'
+            GROUP BY EventPerformers.performerID
+            HAVING COUNT(EventPerformers.eventID) >= 2
+        )
+        ORDER BY name;
+        """
+        return self.db.fetch_all(query)
+
+    # ---------- Hosts (Venue 1:M Event) ----------
 
     def list_venue_choices(self):
         query = """
         SELECT venueID, name
-        FROM Venue
-        ORDER BY city;
+        FROM Venues
+        ORDER BY name;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
     def events_by_venue(self, venue_id):
         query = """
-        SELECT Venue.name, Event.name, Event.date
-        FROM Event
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE Venue.venueID = %s
-        AND Event.is_deleted = FALSE
-        ORDER BY Event.date;
+        SELECT Venues.name, Events.name, Events.eventDate
+        FROM Events
+        INNER JOIN Venues ON Events.venueID = Venues.venueID
+        WHERE Venues.venueID = %s
+        AND Events.status = 'Scheduled'
+        ORDER BY Events.eventDate;
         """
         return self.db.fetch_all(query, (venue_id,))
 
-    def list_editable_events(self):
-        query = """
-        SELECT eventID, name, date
-        FROM Event
-        WHERE is_deleted = FALSE
-        ORDER BY name;
-        """
-        return self.db.fetch_all(query, ())
-
-    def update_event(self, new_name, new_date, event_id):
-        query = """
-        UPDATE Event
-        SET name = %s, date = %s
-        WHERE eventID = %s;
-        """
-        return self.db.execute_query(query, (new_name, new_date, event_id))
-
-    def list_editable_artists(self):
-        query = """
-        SELECT artistID, name, genre
-        FROM Artist
-        ORDER BY name;
-        """
-        return self.db.fetch_all(query, ())
-
-    def update_artist(self, new_name, new_genre, artist_id):
-        query = """
-        UPDATE Artist
-        SET name = %s, genre = %s
-        WHERE artistID = %s;
-        """
-        return self.db.execute_query(query, (new_name, new_genre, artist_id))
-
-    def list_editable_venues(self):
-        query = """
-        SELECT venueID, name
-        FROM Venue
-        ORDER BY name;
-        """
-        return self.db.fetch_all(query, ())
-
-    def update_venue(self, address, city, state, capacity, venue_id):
-        query = """
-        UPDATE Venue
-        SET address = %s, city = %s, state = %s, capacity = %s
-        WHERE venueID = %s;
-        """
-        return self.db.execute_query(query, (address, city, state, capacity, venue_id))
-
-    def find_event(self, event_name):
-        query = """
-        SELECT eventID
-        FROM Event
-        WHERE name = %s;
-        """
-        return self.db.fetch_one(query, (event_name,))
-
-    def delete_event(self, event_id):
-        query = """
-        UPDATE Event
-        SET is_deleted = TRUE
-        WHERE eventID = %s;
-        """
-        return self.db.execute_query(query, (event_id,))
-
     def event_count_by_venue(self):
+        # Aggregation / GROUP BY
         query = """
-        SELECT Venue.name, COUNT(Event.eventID) as num_events
-        FROM Event
-        JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE is_deleted = FALSE
-        GROUP BY Venue.name
+        SELECT Venues.name, COUNT(Events.eventID) AS num_events
+        FROM Venues
+        LEFT JOIN Events ON Events.venueID = Venues.venueID AND Events.status = 'Scheduled'
+        GROUP BY Venues.venueID, Venues.name
         ORDER BY num_events DESC;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query)
 
-    def popular_artists(self):
-        query = """
-        SELECT name, genre
-        FROM Artist
-        WHERE artistID IN (
-            SELECT artistID
-            FROM ArtistEvent
-            GROUP BY artistID
-            HAVING COUNT(eventID) >= 2
-        );
-        """
-        return self.db.fetch_all(query, ())
+    # ---------- Organizer edits (Manages: Organizer M:N Event) ----------
 
-    def events_for_export(self):
+    def list_managed_events(self, organizer_id):
+        # Only events this organizer manages, through EventOrganizers
         query = """
-        SELECT *
-        FROM vEventInfo
-        ORDER BY date ASC;
+        SELECT Events.eventID, Events.name, Events.eventDate
+        FROM Events
+        INNER JOIN EventOrganizers ON Events.eventID = EventOrganizers.eventID
+        WHERE EventOrganizers.organizerID = %s
+        AND Events.status = 'Scheduled'
+        ORDER BY Events.name;
         """
-        return self.db.fetch_all(query, ())
+        return self.db.fetch_all(query, (organizer_id,))
 
-    def tickets_for_export(self, attendee_id):
+    def update_event(self, organizer_id, event_id, new_name, new_date, new_time):
         query = """
-        SELECT Event.name, Event.date, Venue.name, Ticket.price
-        FROM Ticket
-        INNER JOIN Event ON Ticket.eventID = Event.eventID
-        INNER JOIN Venue ON Event.venueID = Venue.venueID
-        WHERE Ticket.attendeeID = %s
-        AND Event.is_deleted = FALSE
-        ORDER BY Event.date ASC;
+        UPDATE Events
+        INNER JOIN EventOrganizers ON Events.eventID = EventOrganizers.eventID
+        SET Events.name = %s, Events.eventDate = %s, Events.eventTime = %s
+        WHERE Events.eventID = %s AND EventOrganizers.organizerID = %s;
         """
-        return self.db.fetch_all(query, (attendee_id,))
+        self.db.execute_query(query, (new_name, new_date, new_time, event_id, organizer_id))
+
+    def cancel_event(self, organizer_id, event_id):
+        # Transaction: cancel the event and every reserved ticket for it together
+        with self.db.transaction() as cursor:
+            cursor.execute(
+                """
+                UPDATE Events
+                INNER JOIN EventOrganizers ON Events.eventID = EventOrganizers.eventID
+                SET Events.status = 'Cancelled'
+                WHERE Events.eventID = %s AND EventOrganizers.organizerID = %s
+                AND Events.status = 'Scheduled';
+                """,
+                (event_id, organizer_id),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError("You don't manage this event, or it is already cancelled.")
+            cursor.execute(
+                "UPDATE Tickets SET status = 'Cancelled' WHERE eventID = %s AND status = 'Reserved';",
+                (event_id,),
+            )
+
+    def list_editable_performers(self):
+        query = """
+        SELECT performerID, name, genre
+        FROM Performers
+        ORDER BY name;
+        """
+        return self.db.fetch_all(query)
+
+    def update_performer(self, new_name, new_genre, performer_id):
+        query = """
+        UPDATE Performers
+        SET name = %s, genre = %s
+        WHERE performerID = %s;
+        """
+        self.db.execute_query(query, (new_name, new_genre, performer_id))
+
+    def list_editable_venues(self):
+        return self.list_venue_choices()
+
+    def update_venue(self, location, capacity, venue_id):
+        if capacity <= 0:
+            raise ValueError("Capacity must be greater than 0.")
+        query = """
+        UPDATE Venues
+        SET location = %s, capacity = %s
+        WHERE venueID = %s;
+        """
+        self.db.execute_query(query, (location, capacity, venue_id))
+
+    # ---------- CSV export ----------
 
     def export_events(self, directory="."):
         return write_csv(
             directory, "events_export.csv",
-            ["Event Name", "Date", "Venue", "City", "State"],
-            self.events_for_export(),
+            ["Event Name", "Date", "Time", "Venue", "Location", "Ticket Price"],
+            self.list_events(),
         )
 
     def export_tickets(self, attendee_id, directory="."):
+        rows = [row[1:] for row in self.list_my_tickets(attendee_id)]
         return write_csv(
             directory, f"attendee_{attendee_id}_tickets_export.csv",
-            ["Event Name", "Date", "Venue", "Ticket Price"],
-            self.tickets_for_export(attendee_id),
+            ["Event Name", "Date", "Time", "Venue", "Ticket Price", "Status"],
+            rows,
         )
