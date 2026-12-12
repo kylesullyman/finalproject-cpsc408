@@ -4,10 +4,10 @@ Author name(s): Calef Alesse, Kyle Sullivan, Kayla Kim, Raj Chaliparambil
 Estimated time to complete: 20 hours
 
 # AI usage
-UI was fully prompted by AI for demo purposes. 
+The UI was created using Codex prompts for demo purposes. 
 
 # References
-- Claude
+- Codex
 
 # Notes
 N/A
